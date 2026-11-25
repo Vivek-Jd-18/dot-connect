@@ -1,98 +1,110 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
+import React from 'react';
+import { View, StyleSheet, ScrollView } from 'react-native';
+import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
-}
+import { Logo } from '../components/home/Logo';
+import { ProgressIndicator } from '../components/ui/ProgressIndicator';
+import { GameButton } from '../components/ui/GameButton';
+import { useGameProgress } from '../hooks/useGameProgress';
+import { Spacing, MaxContentWidth } from '../constants/theme';
+import { ThemeColors } from '../constants/colors';
 
 export default function HomeScreen() {
+  const router = useRouter();
+  const { progress } = useGameProgress();
+
+  const handlePlayPress = () => {
+    router.push({
+      pathname: '/game',
+      params: { levelId: progress.currentLevel.toString() },
+    });
+  };
+
+  const handleLevelsPress = () => {
+    router.push('/levels');
+  };
+
+  const handleSettingsPress = () => {
+    router.push('/settings');
+  };
+
   return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom', 'left', 'right']}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+      >
+        <View style={styles.container}>
+          {/* Logo & Branding */}
+          <Logo />
 
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
+          {/* Player Progress Summary */}
+          <View style={styles.progressContainer}>
+            <ProgressIndicator
+              highestUnlockedLevel={progress.highestUnlockedLevel}
+              totalStars={progress.totalStars}
+            />
+          </View>
 
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
+          {/* Primary Action Buttons */}
+          <View style={styles.actionsContainer}>
+            <GameButton
+              title={progress.highestUnlockedLevel > 1 ? `CONTINUE (LVL ${progress.currentLevel})` : 'PLAY GAME'}
+              subtitle="Connect matching dots"
+              variant="primary"
+              size="lg"
+              icon="play"
+              onPress={handlePlayPress}
+            />
 
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
+            <GameButton
+              title="LEVELS"
+              subtitle="50 handcrafted puzzle grids"
+              variant="secondary"
+              size="md"
+              icon="levels"
+              onPress={handleLevelsPress}
+            />
+
+            <GameButton
+              title="SETTINGS"
+              subtitle="Audio, vibration & preferences"
+              variant="accent"
+              size="md"
+              icon="settings"
+              onPress={handleSettingsPress}
+            />
+          </View>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
   safeArea: {
     flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+    backgroundColor: ThemeColors.dark.background,
   },
-  heroSection: {
-    alignItems: 'center',
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
+    alignItems: 'center',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.lg,
   },
-  title: {
-    textAlign: 'center',
+  container: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    alignItems: 'center',
+    gap: Spacing.lg,
   },
-  code: {
-    textTransform: 'uppercase',
+  progressContainer: {
+    width: '100%',
   },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
+  actionsContainer: {
+    width: '100%',
+    gap: Spacing.sm,
   },
 });

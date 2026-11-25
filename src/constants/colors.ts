@@ -1,0 +1,66 @@
+export const DotColors = {
+  red: '#FF4757',
+  blue: '#2ED573',
+  green: '#1E90FF',
+  yellow: '#FFA502',
+  orange: '#FF7F50',
+  purple: '#9B51E0',
+  cyan: '#00D2D3',
+  pink: '#FD79A8',
+} as const;
+
+export type DotColorKey = keyof typeof DotColors;
+
+export const DotColorList: { key: DotColorKey; name: string; hex: string; glow: string }[] = [
+  { key: 'red', name: 'Coral Red', hex: '#FF4757', glow: 'rgba(255, 71, 87, 0.4)' },
+  { key: 'blue', name: 'Electric Blue', hex: '#2F80ED', glow: 'rgba(47, 128, 237, 0.4)' },
+  { key: 'green', name: 'Emerald Green', hex: '#2ED573', glow: 'rgba(46, 213, 115, 0.4)' },
+  { key: 'yellow', name: 'Sunshine Yellow', hex: '#FFA502', glow: 'rgba(255, 165, 2, 0.4)' },
+  { key: 'orange', name: 'Bright Orange', hex: '#FF7F50', glow: 'rgba(255, 127, 80, 0.4)' },
+  { key: 'purple', name: 'Royal Purple', hex: '#9B51E0', glow: 'rgba(155, 81, 224, 0.4)' },
+  { key: 'cyan', name: 'Aqua Cyan', hex: '#00D2D3', glow: 'rgba(0, 210, 211, 0.4)' },
+  { key: 'pink', name: 'Hot Pink', hex: '#FD79A8', glow: 'rgba(253, 121, 168, 0.4)' },
+];
+
+export const ThemeColors = {
+  dark: {
+    background: '#0F172A',
+    surface: '#1E293B',
+    surfaceElevated: '#334155',
+    surfaceBorder: '#475569',
+    textPrimary: '#F8FAFC',
+    textSecondary: '#94A3B8',
+    textMuted: '#64748B',
+    accent: '#38BDF8',
+    accentHover: '#0284C7',
+    success: '#10B981',
+    warning: '#F59E0B',
+    danger: '#EF4444',
+    card: '#1E293B',
+    cardBorder: 'rgba(255, 255, 255, 0.08)',
+    buttonShadow: 'rgba(0, 0, 0, 0.35)',
+    gridBackground: '#0B1120',
+    gridCell: '#1E293B',
+    gridBorder: '#334155',
+  },
+  light: {
+    background: '#F1F5F9',
+    surface: '#FFFFFF',
+    surfaceElevated: '#E2E8F0',
+    surfaceBorder: '#CBD5E1',
+    textPrimary: '#0F172A',
+    textSecondary: '#475569',
+    textMuted: '#94A3B8',
+    accent: '#0284C7',
+    accentHover: '#0369A1',
+    success: '#059669',
+    warning: '#D97706',
+    danger: '#DC2626',
+    card: '#FFFFFF',
+    cardBorder: 'rgba(0, 0, 0, 0.08)',
+    buttonShadow: 'rgba(15, 23, 42, 0.15)',
+    gridBackground: '#E2E8F0',
+    gridCell: '#FFFFFF',
+    gridBorder: '#CBD5E1',
+  },
+};

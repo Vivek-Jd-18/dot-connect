@@ -190,3 +190,53 @@ export function recordLevelCompletion(
     totalStars,
   };
 }
+
+export const STORAGE_KEY_LIVES = 'dotconnect_level_lives_v1';
+
+/**
+ * Loads remaining lives for a specific level. Defaults to 3 if not stored or corrupted.
+ */
+export async function loadLevelLives(levelId: number): Promise<number> {
+  try {
+    const raw = await LocalStorage.getItem(STORAGE_KEY_LIVES);
+    if (!raw) return 3;
+    const parsed = JSON.parse(raw);
+    const lives = parsed?.[levelId];
+    if (typeof lives === 'number' && lives >= 0 && lives <= 3) {
+      return lives;
+    }
+    return 3;
+  } catch {
+    return 3;
+  }
+}
+
+/**
+ * Saves remaining lives for a specific level.
+ */
+export async function saveLevelLives(levelId: number, lives: number): Promise<void> {
+  try {
+    const raw = await LocalStorage.getItem(STORAGE_KEY_LIVES);
+    const parsed = raw ? JSON.parse(raw) : {};
+    parsed[levelId] = Math.max(0, Math.min(3, Math.floor(lives)));
+    await LocalStorage.setItem(STORAGE_KEY_LIVES, JSON.stringify(parsed));
+  } catch {
+    // Non-blocking storage save
+  }
+}
+
+/**
+ * Clears remaining lives for a specific level (e.g. upon level completion or reset).
+ */
+export async function clearLevelLives(levelId: number): Promise<void> {
+  try {
+    const raw = await LocalStorage.getItem(STORAGE_KEY_LIVES);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    delete parsed[levelId];
+    await LocalStorage.setItem(STORAGE_KEY_LIVES, JSON.stringify(parsed));
+  } catch {
+    // Non-blocking storage clear
+  }
+}
+

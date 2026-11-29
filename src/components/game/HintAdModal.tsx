@@ -36,7 +36,7 @@ export const HintAdModal: React.FC<HintAdModalProps> = ({
           <Text style={styles.title}>Need a Hint?</Text>
 
           <Text style={styles.description}>
-            Watch a short video sponsor to reveal a connection hint for this puzzle.
+            Watch a short advertisement to reveal a helpful hint!
           </Text>
 
           {errorMessage ? (
@@ -49,12 +49,13 @@ export const HintAdModal: React.FC<HintAdModalProps> = ({
             {isLoading ? (
               <View style={styles.loadingContainer}>
                 <ActivityIndicator size="small" color="#38BDF8" />
-                <Text style={styles.loadingText}>Loading sponsor ad...</Text>
+                <Text style={styles.loadingText}>Loading advertisement...</Text>
               </View>
             ) : (
               <>
                 <GameButton
-                  title="Watch Video Ad"
+                  title="WATCH AD & GET HINT"
+                  icon="play"
                   variant="primary"
                   size="md"
                   onPress={onWatchAd}
@@ -65,7 +66,7 @@ export const HintAdModal: React.FC<HintAdModalProps> = ({
                   onPress={onClose}
                   activeOpacity={0.7}
                 >
-                  <Text style={styles.cancelButtonText}>Not Now</Text>
+                  <Text style={styles.cancelButtonText}>CANCEL</Text>
                 </TouchableOpacity>
               </>
             )}

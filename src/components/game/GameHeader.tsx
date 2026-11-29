@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { GameButton } from '../ui/GameButton';
 import { GameIcon } from '../ui/GameIcon';
+import { LifeIndicator } from './LifeIndicator';
 import { LevelDifficulty } from '../../types/game';
 import { Spacing } from '../../constants/theme';
 
@@ -10,6 +11,7 @@ interface GameHeaderProps {
   difficulty: LevelDifficulty;
   movesCount: number;
   stars: number;
+  lives?: number;
   onBack: () => void;
 }
 
@@ -18,6 +20,7 @@ export const GameHeader: React.FC<GameHeaderProps> = ({
   difficulty,
   movesCount,
   stars,
+  lives = 3,
   onBack,
 }) => {
   return (
@@ -45,16 +48,20 @@ export const GameHeader: React.FC<GameHeaderProps> = ({
         </View>
       </View>
 
-      <View style={styles.starsRow}>
-        {[1, 2, 3].map((starIdx) => (
-          <GameIcon
-            key={starIdx}
-            name="star"
-            size={18}
-            color={starIdx <= stars ? '#FBBF24' : '#334155'}
-            style={styles.starIcon}
-          />
-        ))}
+      <View style={styles.statusRow}>
+        <View style={styles.starsRow}>
+          {[1, 2, 3].map((starIdx) => (
+            <GameIcon
+              key={starIdx}
+              name="star"
+              size={18}
+              color={starIdx <= stars ? '#FBBF24' : '#334155'}
+              style={styles.starIcon}
+            />
+          ))}
+        </View>
+
+        <LifeIndicator lives={lives} />
       </View>
     </View>
   );
@@ -64,7 +71,7 @@ const styles = StyleSheet.create({
   container: {
     width: '100%',
     paddingHorizontal: Spacing.sm,
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.xs,
   },
   topRow: {
     flexDirection: 'row',
@@ -111,13 +118,18 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: '#38BDF8',
   },
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.sm,
+    marginTop: 6,
+  },
   starsRow: {
     flexDirection: 'row',
-    justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 8,
   },
   starIcon: {
-    marginHorizontal: 4,
+    marginRight: 4,
   },
 });

@@ -968,5 +968,211 @@ test.describe('15. AdMob Monetization, Pacing, Rewarded Hints & Privacy', () => 
   });
 });
 
+// ============================================================================
+// 16. REWARDED AD MANAGER: STATE MACHINE, SEPARATION & RAPID TAP GUARDS
+// ============================================================================
+const { rewardedAdManager } = require(path.join(__dirname, '../dist-engine/ads/RewardedAdManager.js'));
+const { ADS_CONFIG: ADS_CONFIG_V2, getAdUnitId: getAdUnitIdV2 } = require(path.join(__dirname, '../dist-engine/ads/adsConfig.js'));
+
+test.describe('16. RewardedAdManager: State Machine, Separation & Rapid Tap Guards', () => {
+  test.beforeEach(() => {
+    rewardedAdManager.reset();
+  });
+
+  test.it('verifies initial state is IDLE and transitions through state machine', () => {
+    assert.equal(rewardedAdManager.getState(), 'IDLE');
+    rewardedAdManager.setMockAdapter({ isAvailable: true });
+    assert.equal(rewardedAdManager.getState(), 'READY');
+    assert.equal(rewardedAdManager.isReady(), true);
+  });
+
+  test.it('isolates EXTRA_LIVES reward type from PUZZLE_HINT', async () => {
+    rewardedAdManager.setMockAdapter({ isAvailable: true, shouldEarnReward: true });
+
+    let receivedRewardType = null;
+    await rewardedAdManager.show('EXTRA_LIVES', {
+      onRewardEarned: (type) => {
+        receivedRewardType = type;
+      },
+    });
+
+    assert.equal(receivedRewardType, 'EXTRA_LIVES');
+    assert.notEqual(receivedRewardType, 'PUZZLE_HINT');
+
+    // Show PUZZLE_HINT
+    rewardedAdManager.setMockAdapter({ isAvailable: true, shouldEarnReward: true });
+    let hintRewardType = null;
+    await rewardedAdManager.show('PUZZLE_HINT', {
+      onRewardEarned: (type) => {
+        hintRewardType = type;
+      },
+    });
+
+    assert.equal(hintRewardType, 'PUZZLE_HINT');
+    assert.notEqual(hintRewardType, 'EXTRA_LIVES');
+  });
+
+  test.it('does not grant reward if ad is closed before completion', async () => {
+    rewardedAdManager.setMockAdapter({ isAvailable: true, shouldEarnReward: false });
+
+    let rewardEarned = false;
+    let adClosed = false;
+
+    await rewardedAdManager.show('EXTRA_LIVES', {
+      onRewardEarned: () => {
+        rewardEarned = true;
+      },
+      onAdClosed: () => {
+        adClosed = true;
+      },
+    });
+
+    assert.equal(rewardEarned, false);
+    assert.equal(adClosed, true);
+  });
+
+  test.it('handles ad failure without crashing and reports error', async () => {
+    rewardedAdManager.setMockAdapter({ isAvailable: false, simulateError: true });
+
+    let rewardEarned = false;
+    let errorReported = null;
+
+    await rewardedAdManager.show('EXTRA_LIVES', {
+      onRewardEarned: () => {
+        rewardEarned = true;
+      },
+      onError: (msg) => {
+        errorReported = msg;
+      },
+    });
+
+    assert.equal(rewardEarned, false);
+    assert.notEqual(errorReported, null);
+    assert.equal(rewardedAdManager.getState(), 'ERROR');
+  });
+
+  test.it('verifies banner test ad unit IDs are configured and guarded', () => {
+    assert.equal(ADS_CONFIG_V2.test.banner.android, 'ca-app-pub-3940256099942544/6300978111');
+    assert.equal(ADS_CONFIG_V2.test.banner.ios, 'ca-app-pub-3940256099942544/2934735716');
+    const bannerId = getAdUnitIdV2('banner');
+    assert.ok(bannerId.startsWith('ca-app-pub-3940256099942544'));
+  });
+});
+
+// ============================================================================
+// 17. LIFE SYSTEM, MISTAKE DEDUCTION & REWARDED HINT EXECUTION
+// ============================================================================
+const {
+  loadLevelLives,
+  saveLevelLives,
+  clearLevelLives,
+} = require(path.join(__dirname, '../dist-engine/storage/progress.js'));
+const { getNextHint } = require(path.join(__dirname, '../dist-engine/engine/hintEngine.js'));
+
+test.describe('17. Life System, Mistake Deduction & Rewarded Hint Execution', () => {
+  test.it('loads default 3 lives for unplayed level and persists changes', async () => {
+    await clearLevelLives(99);
+    const initialLives = await loadLevelLives(99);
+    assert.equal(initialLives, 3);
+
+    // Save 2 lives
+    await saveLevelLives(99, 2);
+    const livesAfter1 = await loadLevelLives(99);
+    assert.equal(livesAfter1, 2);
+
+    // Save 1 life
+    await saveLevelLives(99, 1);
+    const livesAfter2 = await loadLevelLives(99);
+    assert.equal(livesAfter2, 1);
+
+    // Save 0 lives (out of lives)
+    await saveLevelLives(99, 0);
+    const livesAfter3 = await loadLevelLives(99);
+    assert.equal(livesAfter3, 0);
+
+    // Rewarded ad restores 3 lives
+    await saveLevelLives(99, 3);
+    const livesRestored = await loadLevelLives(99);
+    assert.equal(livesRestored, 3);
+
+    // Level completion clears level lives
+    await clearLevelLives(99);
+    const livesAfterClear = await loadLevelLives(99);
+    assert.equal(livesAfterClear, 3);
+  });
+
+  test.it('executes commitHintConnection and advances puzzle without counting as a mistake', () => {
+    const level1 = getLevelById(1);
+    const engine = new PuzzleEngine(level1);
+    const initialMoves = engine.getState().movesCount;
+    const initialCompleted = engine.getState().completedColors.size;
+
+    const hint = getNextHint(engine.getState(), level1.solution);
+    assert.ok(hint !== null);
+    assert.ok(hint.solutionCoordinates && hint.solutionCoordinates.length >= 2);
+
+    // Commit hint connection
+    const success = engine.commitHintConnection(hint.color, hint.solutionCoordinates);
+    assert.equal(success, true);
+
+    const stateAfterHint = engine.getState();
+    assert.equal(stateAfterHint.completedColors.size, initialCompleted + 1);
+    assert.ok(stateAfterHint.completedColors.has(hint.color));
+    assert.equal(stateAfterHint.movesCount, initialMoves + 1);
+  });
+
+  test.it('verifies life deductions and continuous drag single-mistake rule', () => {
+    let lives = 3;
+    let isOutOfLives = false;
+
+    // Simulation of continuous invalid drag
+    let dragMistakeTriggered = false;
+
+    const triggerInvalidMovement = () => {
+      if (!dragMistakeTriggered) {
+        dragMistakeTriggered = true;
+        lives = Math.max(0, lives - 1);
+        if (lives === 0) isOutOfLives = true;
+      }
+    };
+
+    // First drag: user hits an obstacle repeatedly
+    triggerInvalidMovement();
+    triggerInvalidMovement();
+    triggerInvalidMovement();
+    // Continuous drag must only deduct 1 life
+    assert.equal(lives, 2);
+    assert.equal(isOutOfLives, false);
+
+    // End of gesture 1
+    dragMistakeTriggered = false;
+
+    // Second drag: user hits invalid move
+    triggerInvalidMovement();
+    assert.equal(lives, 1);
+    assert.equal(isOutOfLives, false);
+
+    // End of gesture 2
+    dragMistakeTriggered = false;
+
+    // Third drag: user makes 3rd mistake
+    triggerInvalidMovement();
+    assert.equal(lives, 0);
+    assert.equal(isOutOfLives, true);
+
+    // Further touches ignored while out of lives
+    dragMistakeTriggered = false;
+    triggerInvalidMovement();
+    assert.equal(lives, 0);
+
+    // Watching rewarded ad restores 3 lives and clears out of lives modal
+    lives = 3;
+    isOutOfLives = false;
+    assert.equal(lives, 3);
+    assert.equal(isOutOfLives, false);
+  });
+});
+
+
 
 

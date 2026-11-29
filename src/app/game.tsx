@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { View, StyleSheet, useWindowDimensions, Text } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -12,8 +12,12 @@ import { GameHeader } from '../components/game/GameHeader';
 import { GameControls } from '../components/game/GameControls';
 import { VictoryOverlay } from '../components/game/VictoryOverlay';
 import { HintAdModal } from '../components/game/HintAdModal';
+import { OutOfLivesModal } from '../components/game/OutOfLivesModal';
+import { GameBannerAd } from '../ads/BannerAd';
+import { rewardedAdManager } from '../ads/RewardedAdManager';
 import { adService } from '../services/adService';
 import { useGameProgress } from '../hooks/useGameProgress';
+import { loadLevelLives, saveLevelLives, clearLevelLives } from '../storage/progress';
 import { ThemeColors } from '../constants/colors';
 import { Spacing, MaxContentWidth, TOTAL_LEVELS } from '../constants/theme';
 
@@ -35,10 +39,16 @@ export default function GameScreen() {
   const [victoryHandled, setVictoryHandled] = useState(false);
   const [earnedStars, setEarnedStars] = useState(3);
 
+  // Life System state (3 mistake allowances)
+  const [lives, setLives] = useState(3);
+  const [outOfLivesVisible, setOutOfLivesVisible] = useState(false);
+  const [isLivesAdLoading, setIsLivesAdLoading] = useState(false);
+  const [livesAdError, setLivesAdError] = useState<string | null>(null);
+
   // Rewarded hint modal state
   const [hintModalVisible, setHintModalVisible] = useState(false);
-  const [isAdLoading, setIsAdLoading] = useState(false);
-  const [adError, setAdError] = useState<string | null>(null);
+  const [isHintAdLoading, setIsHintAdLoading] = useState(false);
+  const [hintAdError, setHintAdError] = useState<string | null>(null);
 
   const victoryTriggeredRef = useRef(false);
 
@@ -48,10 +58,21 @@ export default function GameScreen() {
     setVictoryHandled(false);
     setHint(null);
     setHintModalVisible(false);
-    setIsAdLoading(false);
-    setAdError(null);
+    setOutOfLivesVisible(false);
+    setIsHintAdLoading(false);
+    setIsLivesAdLoading(false);
+    setHintAdError(null);
+    setLivesAdError(null);
     setGameState(engine.getState());
     setCurrentLevel(level.id);
+
+    // Load persisted lives for this level
+    loadLevelLives(level.id).then((savedLives) => {
+      setLives(savedLives);
+      if (savedLives === 0) {
+        setOutOfLivesVisible(true);
+      }
+    });
   }, [engine, level.id, setCurrentLevel]);
 
   // Subscribe to engine state updates
@@ -85,6 +106,9 @@ export default function GameScreen() {
       // Persist progress against the current level
       completeLevel(level.id, stars, gameState.movesCount);
 
+      // Clear level mistake storage on successful clear
+      clearLevelLives(level.id);
+
       // Record completed level for interstitial ad pacing
       adService.recordLevelCompleted();
     }
@@ -94,49 +118,109 @@ export default function GameScreen() {
   const availableGridWidth = Math.min(
     windowWidth - Spacing.md * 2,
     MaxContentWidth,
-    windowHeight * 0.52
+    windowHeight * 0.48
   );
   const gridSizePx = Math.floor(availableGridWidth);
 
-  // Control handlers
-  const handleUndo = () => {
-    engine.undo();
-  };
+  // Mistake Handler (One mistake per invalid gesture)
+  const handleMistake = useCallback(() => {
+    if (victoryTriggeredRef.current || gameState.isWon) return;
 
-  const handleReset = () => {
+    setLives((prev) => {
+      const nextLives = Math.max(0, prev - 1);
+      saveLevelLives(level.id, nextLives);
+      if (nextLives === 0) {
+        setOutOfLivesVisible(true);
+      }
+      return nextLives;
+    });
+  }, [gameState.isWon, level.id]);
+
+  // Control handlers
+  const handleUndo = useCallback(() => {
+    if (lives <= 0 || outOfLivesVisible) return;
+    engine.undo();
+  }, [engine, lives, outOfLivesVisible]);
+
+  const handleReset = useCallback(() => {
     setHint(null);
     victoryTriggeredRef.current = false;
     setVictoryHandled(false);
+    setLives(3);
+    saveLevelLives(level.id, 3);
     engine.reset();
-  };
+  }, [engine, level.id]);
 
-  const handleHint = () => {
-    setAdError(null);
+  const handleHint = useCallback(() => {
+    if (lives <= 0 || outOfLivesVisible) return;
+    setHintAdError(null);
     setHintModalVisible(true);
-  };
+  }, [lives, outOfLivesVisible]);
 
-  const handleWatchAdForHint = () => {
-    setIsAdLoading(true);
-    setAdError(null);
+  // Rewarded Ad for Hint
+  const handleWatchAdForHint = useCallback(() => {
+    setIsHintAdLoading(true);
+    setHintAdError(null);
 
-    adService.showRewardedForHint({
-      onRewardEarned: () => {
-        const nextHint = getNextHint(gameState);
-        setHint(nextHint);
-        soundHaptics.playConnect(1, progress.settings.soundEnabled);
-        setHintModalVisible(false);
+    rewardedAdManager.show('PUZZLE_HINT', {
+      onRewardEarned: (rewardType) => {
+        if (rewardType === 'PUZZLE_HINT') {
+          const nextHint = getNextHint(gameState, level.solution);
+          if (nextHint) {
+            setHint(nextHint);
+            if (nextHint.solutionCoordinates && nextHint.solutionCoordinates.length >= 2) {
+              engine.commitHintConnection(nextHint.color, nextHint.solutionCoordinates);
+            }
+            soundHaptics.playConnect(gameState.completedColors.size + 1, progress.settings.soundEnabled);
+          }
+          setHintModalVisible(false);
+        }
       },
       onAdClosed: () => {
-        setIsAdLoading(false);
+        setIsHintAdLoading(false);
       },
       onError: (errMsg) => {
-        setIsAdLoading(false);
-        setAdError(errMsg);
+        setIsHintAdLoading(false);
+        setHintAdError(errMsg || 'Ad not available right now. Please try again.');
       },
     });
-  };
+  }, [engine, gameState, level.solution, progress.settings.soundEnabled]);
 
-  const handleNextLevel = () => {
+  // Rewarded Ad for 3 Extra Lives
+  const handleWatchAdForLives = useCallback(() => {
+    setIsLivesAdLoading(true);
+    setLivesAdError(null);
+
+    rewardedAdManager.show('EXTRA_LIVES', {
+      onRewardEarned: (rewardType) => {
+        if (rewardType === 'EXTRA_LIVES') {
+          setLives(3);
+          saveLevelLives(level.id, 3);
+          setOutOfLivesVisible(false);
+          soundHaptics.playConnect(1, progress.settings.soundEnabled);
+        }
+      },
+      onAdClosed: () => {
+        setIsLivesAdLoading(false);
+      },
+      onError: (errMsg) => {
+        setIsLivesAdLoading(false);
+        setLivesAdError(errMsg || 'Ad not available right now. Please try again.');
+      },
+    });
+  }, [level.id, progress.settings.soundEnabled]);
+
+  const handleRestartFromOutOfLives = useCallback(() => {
+    setOutOfLivesVisible(false);
+    handleReset();
+  }, [handleReset]);
+
+  const handleReturnToLevels = useCallback(() => {
+    setOutOfLivesVisible(false);
+    router.replace('/levels');
+  }, [router]);
+
+  const handleNextLevel = useCallback(() => {
     const proceed = () => {
       victoryTriggeredRef.current = false;
       setVictoryHandled(false);
@@ -152,25 +236,26 @@ export default function GameScreen() {
 
     // Show interstitial at natural break if frequency criteria are met
     adService.showInterstitialIfEligible(proceed);
-  };
+  }, [level.id, router]);
 
-  const handleReplay = () => {
+  const handleReplay = useCallback(() => {
     handleReset();
-  };
+  }, [handleReset]);
 
-  const handleHome = () => {
+  const handleHome = useCallback(() => {
     router.replace('/');
-  };
+  }, [router]);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom', 'left', 'right']}>
       <View style={styles.container}>
-        {/* Header */}
+        {/* Header with Level info, Stars and Life Indicator */}
         <GameHeader
           levelId={level.id}
           difficulty={level.difficulty}
           movesCount={gameState.movesCount}
           stars={earnedStars}
+          lives={lives}
           onBack={() => router.back()}
         />
 
@@ -191,18 +276,23 @@ export default function GameScreen() {
             gridSizePx={gridSizePx}
             soundEnabled={progress.settings.soundEnabled}
             vibrationEnabled={progress.settings.vibrationEnabled}
+            disabled={lives <= 0 || outOfLivesVisible}
+            onMistake={handleMistake}
           />
         </View>
 
         {/* Control Buttons */}
         <View style={styles.controlsWrapper}>
           <GameControls
-            canUndo={engine.canUndo()}
+            canUndo={engine.canUndo() && lives > 0}
             onUndo={handleUndo}
             onReset={handleReset}
             onHint={handleHint}
           />
         </View>
+
+        {/* Dedicated Banner Ad at bottom (outside grid & controls) */}
+        <GameBannerAd style={styles.bannerAd} />
 
         {/* Enhanced Victory Modal */}
         <VictoryOverlay
@@ -217,11 +307,21 @@ export default function GameScreen() {
 
         {/* Rewarded Hint Confirmation Modal */}
         <HintAdModal
-          visible={hintModalVisible}
-          isLoading={isAdLoading}
-          errorMessage={adError}
+          visible={hintModalVisible && !outOfLivesVisible}
+          isLoading={isHintAdLoading}
+          errorMessage={hintAdError}
           onClose={() => setHintModalVisible(false)}
           onWatchAd={handleWatchAdForHint}
+        />
+
+        {/* Out of Lives Modal (Exhausted 3 mistakes) */}
+        <OutOfLivesModal
+          visible={outOfLivesVisible && !victoryHandled}
+          isLoading={isLivesAdLoading}
+          errorMessage={livesAdError}
+          onWatchAdForLives={handleWatchAdForLives}
+          onRestartLevel={handleRestartFromOutOfLives}
+          onReturnToLevels={handleReturnToLevels}
         />
       </View>
     </SafeAreaView>
@@ -237,15 +337,15 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: Spacing.sm,
+    paddingVertical: Spacing.xs,
     paddingHorizontal: Spacing.md,
   },
   hintBanner: {
     backgroundColor: '#0284C7',
-    paddingVertical: 6,
+    paddingVertical: 5,
     paddingHorizontal: 16,
     borderRadius: 20,
-    marginBottom: 8,
+    marginBottom: 4,
   },
   hintText: {
     color: '#FFFFFF',
@@ -260,6 +360,9 @@ const styles = StyleSheet.create({
   controlsWrapper: {
     width: '100%',
     maxWidth: MaxContentWidth,
-    paddingBottom: Spacing.sm,
+    paddingBottom: 2,
+  },
+  bannerAd: {
+    width: '100%',
   },
 });

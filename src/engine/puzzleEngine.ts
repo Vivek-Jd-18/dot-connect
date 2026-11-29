@@ -228,6 +228,34 @@ export class PuzzleEngine {
   }
 
   /**
+   * Directly connects one color pair from a rewarded hint.
+   * Does not count as an invalid move or mistake.
+   */
+  public commitHintConnection(color: DotColorId, coordinates: readonly Coordinate[]): boolean {
+    if (this.state.isWon || coordinates.length < 2) {
+      return false;
+    }
+    this.pushSnapshot();
+    const newPath: Path = {
+      color,
+      coordinates: [...coordinates],
+      isComplete: true,
+    };
+    const newPaths = {
+      ...this.state.paths,
+      [color]: newPath,
+    };
+    this.state = updateDerivedState(
+      this.state,
+      newPaths,
+      null,
+      this.state.movesCount + 1
+    );
+    this.notify();
+    return true;
+  }
+
+  /**
    * Checks whether undo is currently available.
    */
   public canUndo(): boolean {

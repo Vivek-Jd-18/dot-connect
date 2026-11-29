@@ -16,6 +16,8 @@ interface GameGridProps {
   gridSizePx: number;
   soundEnabled?: boolean;
   vibrationEnabled?: boolean;
+  disabled?: boolean;
+  onMistake?: () => void;
 }
 
 export const GameGrid: React.FC<GameGridProps> = ({
@@ -25,11 +27,14 @@ export const GameGrid: React.FC<GameGridProps> = ({
   gridSizePx,
   soundEnabled = true,
   vibrationEnabled = true,
+  disabled = false,
+  onMistake,
 }) => {
   const { gridSize, pairs, paths, activePath } = state;
   const cellSize = gridSizePx / gridSize;
 
   const lastCellRef = useRef<Coordinate | null>(null);
+  const dragMistakeTriggeredRef = useRef(false);
   const shakeAnim = useRef(new Animated.Value(0)).current;
 
   /**
@@ -91,6 +96,12 @@ export const GameGrid: React.FC<GameGridProps> = ({
           triggerShake();
           soundHaptics.playInvalid(soundEnabled);
           soundHaptics.vibrateInvalid(vibrationEnabled);
+
+          // Continuous invalid drag counts as ONE mistake
+          if (!dragMistakeTriggeredRef.current) {
+            dragMistakeTriggeredRef.current = true;
+            onMistake?.();
+          }
           break;
         } else {
           const completedAfter = engine.getState().completedColors.size;
@@ -116,13 +127,18 @@ export const GameGrid: React.FC<GameGridProps> = ({
             triggerShake();
             soundHaptics.playInvalid(soundEnabled);
             soundHaptics.vibrateInvalid(vibrationEnabled);
+
+            if (!dragMistakeTriggeredRef.current) {
+              dragMistakeTriggeredRef.current = true;
+              onMistake?.();
+            }
           }
         }
       } catch (err) {
         console.warn('[GameGrid] Error in handleTouchStart:', err);
       }
     },
-    [engine, pointToCoord, soundEnabled, triggerShake, vibrationEnabled]
+    [engine, onMistake, pointToCoord, soundEnabled, triggerShake, vibrationEnabled]
   );
 
   const handleTouchMove = useCallback(
@@ -149,6 +165,7 @@ export const GameGrid: React.FC<GameGridProps> = ({
   const handleTouchEnd = useCallback(() => {
     try {
       lastCellRef.current = null;
+      dragMistakeTriggeredRef.current = false;
       engine.endPath();
     } catch (err) {
       console.warn('[GameGrid] Error in handleTouchEnd:', err);
@@ -159,13 +176,16 @@ export const GameGrid: React.FC<GameGridProps> = ({
   const panResponder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: () => true,
+        onStartShouldSetPanResponder: () => !disabled,
+        onMoveShouldSetPanResponder: () => !disabled,
         onPanResponderGrant: (evt: GestureResponderEvent) => {
+          if (disabled) return;
+          dragMistakeTriggeredRef.current = false;
           const { locationX, locationY } = evt.nativeEvent;
           handleTouchStart(locationX, locationY);
         },
         onPanResponderMove: (evt: GestureResponderEvent) => {
+          if (disabled) return;
           const { locationX, locationY } = evt.nativeEvent;
           handleTouchMove(locationX, locationY);
         },
@@ -176,7 +196,7 @@ export const GameGrid: React.FC<GameGridProps> = ({
           handleTouchEnd();
         },
       }),
-    [handleTouchEnd, handleTouchMove, handleTouchStart]
+    [disabled, handleTouchEnd, handleTouchMove, handleTouchStart]
   );
 
   return (
